@@ -119,6 +119,16 @@ td.n,th.n{text-align:right;font-family:var(--num);font-variant-numeric:tabular-n
 .toolbar input[type="search"],.toolbar select{border:1px solid var(--line);background:#fff;border-radius:3px;padding:8px 10px;font-size:13px;min-height:36px}
 .toolbar input[type="search"]{flex:1 1 180px;min-width:0}
 .toolbar select{min-width:118px}
+.fbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fbanner{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;color:#6E6659}
+.fbanner:before{content:"";width:3px;height:14px;border-radius:2px;background:var(--brand)}
+.fbar select,.fbar input[type="date"]{border:1px solid var(--line);background:#fff;border-radius:3px;padding:7px 9px;font-size:12.5px;min-height:34px;color:var(--ink2);font-family:inherit}
+.fbar input[type="date"]{width:132px}
+.fbar .fsep{font-size:12px;color:var(--muted)}
+.fbar .fbtn{border:1px solid var(--line);background:#fff;border-radius:3px;padding:7px 12px;font-size:12.5px;cursor:pointer;color:var(--ink2);min-height:34px}
+.fbar .fbtn:hover{border-color:var(--brand);color:var(--brand)}
+.fbar .fbtn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.fbar .fbtn.primary:hover{opacity:.9;color:#fff}
 
 #drawer{position:fixed;inset:0;z-index:60;display:none}
 #drawer.open{display:block}
@@ -338,6 +348,14 @@ td.n,th.n{text-align:right;font-family:var(--num);font-variant-numeric:tabular-n
           <button data-range="90">近 90 天</button>
           <button data-range="30">近 30 天</button>
         </div>
+        <div class="fbar" id="fbar">
+          <select id="gMonth" title="按月份筛选"></select>
+          <input type="date" id="gFrom" title="开始日期">
+          <span class="fsep">至</span>
+          <input type="date" id="gTo" title="结束日期">
+          <button class="fbtn primary" id="gApply">筛选</button>
+          <button class="fbtn" id="gReset">重置</button>
+        </div>
         <a class="btn-ghost" href="app.html" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="18" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M10 6h4" stroke="currentColor" stroke-width="1.6"/></svg>手机端 APP
         </a>
@@ -496,10 +514,11 @@ td.n,th.n{text-align:right;font-family:var(--num);font-variant-numeric:tabular-n
 
         <!-- ===== 视图：商品分析 ===== -->
         <section class="view" id="view-goods">
+          <div class="fbanner"><span id="gRange">—</span></div>
           <div class="kpis">
             <div class="kpi"><div class="lb"><i></i>在售菜品</div><div class="vv" id="gSku">—</div><div class="ft">不含酒水、烟品与餐具</div></div>
             <div class="kpi"><div class="lb"><i></i>菜品明细行</div><div class="vv" id="gRows">—</div><div class="ft">订单×菜品展开</div></div>
-            <div class="kpi"><div class="lb"><i></i>套餐营收占比</div><div class="vv" id="gPkg">—</div><div class="ft">800/700/600/500 元套餐合计</div></div>
+            <div class="kpi"><div class="lb"><i></i>套餐营收占比</div><div class="vv" id="gPkg">—</div><div class="ft">800/700/600/500 元套餐 · 当前区间</div></div>
           </div>
           <div class="grid-2">
             <div class="panel">
@@ -566,6 +585,7 @@ td.n,th.n{text-align:right;font-family:var(--num);font-variant-numeric:tabular-n
 (function(){
   var HIDE_CAT = {'酒水':1, '烟品':1};
   var HIDE_NAME = {'800元套餐':1};
+  DATA._topsAll = DATA.tops.slice();
   DATA.tops = DATA.tops.filter(function(g){ return !HIDE_CAT[g[6]] && !HIDE_NAME[g[0]]; });
   var pkgAmt = 0;
   DATA.tops.forEach(function(g){ if (g[6] === '套餐') pkgAmt += g[2]; });
@@ -611,7 +631,7 @@ function downloadCSV(name, rows){
 }
 
 /* ========== 全局状态 ========== */
-var S = {range:'all', route:'overview', page:1, pageSize:25, q:'', month:'all', state:'all', sort:'time-desc',
+var S = {range:'all', route:'overview', page:1, pageSize:25, q:'', month:'all', from:'', to:'', state:'all', sort:'time-desc',
          billMode:'day', billPage:1, billPageSize:20, gq:'', gsort:'amt-desc'};
 var CH = {};
 
@@ -627,10 +647,27 @@ function rangeStart(){
   if (S.range === 'all') return '0000-00-00';
   return cutoffDate(Number(S.range));
 }
+function monthBounds(m){
+  var p = String(m).split('-'), y = Number(p[0]), mo = Number(p[1]);
+  var last = new Date(y, mo, 0).getDate();
+  return [m + '-01', m + '-' + ('0' + last).slice(-2)];
+}
+function activeRange(){
+  if (S.from || S.to) return [S.from || '0000-00-00', S.to || '9999-12-31'];
+  if (S.month && S.month !== 'all') return monthBounds(S.month);
+  return [rangeStart(), '9999-12-31'];
+}
 function ordersInRange(){
-  var from = rangeStart();
-  if (from === '0000-00-00') return DATA.orders;
-  return DATA.orders.filter(function(o){ return o[1].slice(0,10) >= from; });
+  var r = activeRange(), a = r[0], b = r[1];
+  if (a === '0000-00-00' && b === '9999-12-31') return DATA.orders;
+  return DATA.orders.filter(function(o){ var d = o[1].slice(0,10); return d >= a && d <= b; });
+}
+function rangeLabel(){
+  var r = activeRange();
+  if (r[0] === '0000-00-00' && r[1] === '9999-12-31') return '全期';
+  var a = r[0] === '0000-00-00' ? DATA.meta.range[0] : r[0];
+  var b = r[1] === '9999-12-31' ? DATA.meta.range[1] : r[1];
+  return a + ' ~ ' + b;
 }
 function statsOf(list){
   var n = list.length, amt = 0, pax = 0, gc = 0, dayset = {}, maxO = null;
@@ -756,11 +793,47 @@ document.getElementById('rangeSeg').addEventListener('click', function(e){
   var all = this.querySelectorAll('button');
   for (var i=0;i<all.length;i++) all[i].setAttribute('aria-pressed', all[i] === b ? 'true' : 'false');
   S.range = b.getAttribute('data-range');
+  S.month = 'all'; S.from = ''; S.to = '';
+  var gm = document.getElementById('gMonth'); if (gm) gm.value = 'all';
+  var gf = document.getElementById('gFrom'); if (gf) gf.value = '';
+  var gt = document.getElementById('gTo'); if (gt) gt.value = '';
+  var fmo = document.getElementById('fMonth'); if (fmo) fmo.value = 'all';
   S.page = 1; S.billPage = 1;
+  rerender();
+});
+
+/* ========== 月份 / 日期范围筛选 ========== */
+function rerender(){
   if (S.route === 'overview') renderOverview();
   if (S.route === 'orders') renderOrders();
   if (S.route === 'bills') renderBills();
   if (S.route === 'goods') renderGoodsView();
+  if (S.route === 'about') renderAbout();
+}
+document.getElementById('gMonth').addEventListener('change', function(e){
+  S.month = e.target.value; S.from = ''; S.to = '';
+  document.getElementById('gFrom').value = '';
+  document.getElementById('gTo').value = '';
+  var fmo = document.getElementById('fMonth'); if (fmo) fmo.value = S.month;
+  S.page = 1; S.billPage = 1; rerender();
+});
+document.getElementById('gApply').addEventListener('click', function(){
+  var a = document.getElementById('gFrom').value, b = document.getElementById('gTo').value;
+  if (a && b && a > b) { toast('开始日期不能晚于结束日期'); return; }
+  S.from = a; S.to = b;
+  if (a || b) { S.month = 'all'; var gm = document.getElementById('gMonth'); if (gm) gm.value = 'all';
+                var fmo = document.getElementById('fMonth'); if (fmo) fmo.value = 'all'; }
+  S.page = 1; S.billPage = 1; rerender();
+});
+document.getElementById('gReset').addEventListener('click', function(){
+  S.month = 'all'; S.from = ''; S.to = ''; S.range = 'all';
+  document.getElementById('gMonth').value = 'all';
+  document.getElementById('gFrom').value = '';
+  document.getElementById('gTo').value = '';
+  var seg = document.querySelectorAll('#rangeSeg button');
+  for (var i=0;i<seg.length;i++) seg[i].setAttribute('aria-pressed', seg[i].getAttribute('data-range') === 'all' ? 'true' : 'false');
+  var fmo = document.getElementById('fMonth'); if (fmo) fmo.value = 'all';
+  S.page = 1; S.billPage = 1; rerender();
 });
 
 /* ========== 总览 ========== */
@@ -901,7 +974,6 @@ function drawGoodsMini(){
 function filteredOrders(){
   var list = ordersInRange();
   var q = S.q.trim();
-  if (S.month !== 'all') list = list.filter(function(o){ return o[1].slice(0,7) === S.month; });
   if (S.state !== 'all') list = list.filter(function(o){ return o[7] === S.state; });
   if (q) list = list.filter(function(o){ return o[0].indexOf(q) >= 0 || o[2].indexOf(q) >= 0 || o[6].indexOf(q) >= 0; });
   var s = S.sort;
@@ -966,7 +1038,12 @@ document.getElementById('qOrders').addEventListener('input', function(e){
 });
 ['fMonth','fStatus','sOrder'].forEach(function(id, i){
   document.getElementById(id).addEventListener('change', function(e){
-    if (id === 'fMonth') S.month = e.target.value;
+    if (id === 'fMonth') {
+      S.month = e.target.value; S.from = ''; S.to = '';
+      document.getElementById('gFrom').value = '';
+      document.getElementById('gTo').value = '';
+      var gm3 = document.getElementById('gMonth'); if (gm3) gm3.value = S.month;
+    }
     if (id === 'fStatus') S.state = e.target.value;
     if (id === 'sOrder') S.sort = e.target.value;
     S.page = 1; renderOrders();
@@ -1110,15 +1187,79 @@ document.getElementById('btnExportBills').addEventListener('click', function(){
 });
 
 /* ========== 商品分析 ========== */
+var GOODS = null;
+function goodsIndex(){
+  if (GOODS) return GOODS;
+  var idx = {}, idxAll = {}, i;
+  for (i = 0; i < DATA.tops.length; i++) idx[DATA.tops[i][0]] = DATA.tops[i];
+  for (i = 0; i < DATA._topsAll.length; i++) idxAll[DATA._topsAll[i][0]] = DATA._topsAll[i];
+  var cntAll = {};
+  for (i = 0; i < DATA.orders.length; i++) {
+    var names = String(DATA.orders[i][6] || '').split('、'), used = {};
+    for (var j = 0; j < names.length; j++) {
+      var nm = names[j].trim();
+      if (!nm || used[nm] || !idxAll[nm]) continue;
+      used[nm] = 1; cntAll[nm] = (cntAll[nm] || 0) + 1;
+    }
+  }
+  GOODS = {idx: idx, idxAll: idxAll, cntAll: cntAll};
+  return GOODS;
+}
+function pkgRevenue(list){
+  var g0 = goodsIndex(), idxAll = g0.idxAll, cntAll = g0.cntAll, total = 0;
+  for (var i = 0; i < list.length; i++) {
+    var names = String(list[i][6] || '').split('、'), used = {};
+    for (var j = 0; j < names.length; j++) {
+      var nm = names[j].trim(), g = idxAll[nm];
+      if (!g || g[6] !== '套餐' || used[nm]) continue;
+      used[nm] = 1;
+      var base = cntAll[nm] || 0;
+      if (!base) continue;
+      total += (g[1] / base) * (g[1] ? g[2] / g[1] : g[3]);
+    }
+  }
+  return total;
+}
+function topsInRange(list){
+  var g0 = goodsIndex(), idx = g0.idx, cntAll = g0.cntAll;
+  var cnt = {}, rows = 0, i, j, nm, names, used;
+  for (i = 0; i < list.length; i++) {
+    names = String(list[i][6] || '').split('、'); used = {};
+    for (j = 0; j < names.length; j++) {
+      nm = names[j].trim();
+      if (!nm) continue;
+      rows++;
+      if (!idx[nm] || used[nm]) continue;
+      used[nm] = 1; cnt[nm] = (cnt[nm] || 0) + 1;
+    }
+  }
+  var out = [];
+  for (nm in cnt) {
+    var g = idx[nm], base = cntAll[nm] || 0;
+    if (!g || !base) continue;
+    var qty = cnt[nm] * (g[1] / base);
+    var unitRev = g[1] ? g[2] / g[1] : g[3];
+    var q = Math.round(qty);
+    out.push([nm, q, +(q * unitRev).toFixed(2), g[3], cnt[nm], g[5], g[6]]);
+  }
+  return {list: out, rows: rows};
+}
 function renderGoodsView(){
-  document.getElementById('gSku').innerHTML = DATA.analytics.sku + '<small>个</small>';
-  document.getElementById('gRows').innerHTML = fmtInt(DATA.meta.detailRows) + '<small>行</small>';
-  document.getElementById('gPkg').innerHTML = DATA.meta.pkgPct.toFixed(1) + '<small>%</small>';
-  drawGoodsBig(); drawQty(); renderGoodsTable();
+  var list = ordersInRange();
+  var got = topsInRange(list);
+  var amt = list.reduce(function(a,o){ return a + o[5]; }, 0);
+  document.getElementById('gSku').innerHTML = got.list.length + '<small>个</small>';
+  document.getElementById('gRows').innerHTML = fmtInt(got.rows) + '<small>行</small>';
+  var pkgPct = amt > 0 ? pkgRevenue(list) / amt * 100 : 0;
+  document.getElementById('gPkg').innerHTML = pkgPct.toFixed(1) + '<small>%</small>';
+  window.LAST_GOODS_AMT = amt || 1;
+  var rl = document.getElementById('gRange');
+  if (rl) rl.textContent = rangeLabel() + ' · ' + fmtInt(list.length) + ' 笔订单';
+  drawGoodsBig(got.list); drawQty(got.list); renderGoodsTable(got.list);
 }
 
-function drawGoodsBig(){
-  var top = DATA.tops.slice(0, 12).slice().reverse();
+function drawGoodsBig(src){
+  var top = (src || DATA.tops).slice().sort(function(a,b){ return b[2]-a[2]; }).slice(0, 12).reverse();
   var ch = ec('chartGoodsBig'); if (!ch) return;
   ch.resize();
   ch.setOption({
@@ -1133,8 +1274,8 @@ function drawGoodsBig(){
   }, true);
 }
 
-function drawQty(){
-  var top = DATA.tops.filter(function(g){ return g[6] !== '餐具服务'; }).sort(function(a,b){ return b[1]-a[1]; }).slice(0,12).reverse();
+function drawQty(src){
+  var top = (src || DATA.tops).filter(function(g){ return g[6] !== '餐具服务'; }).sort(function(a,b){ return b[1]-a[1]; }).slice(0,12).reverse();
   var ch = ec('chartQty'); if (!ch) return;
   ch.resize();
   ch.setOption({
@@ -1149,9 +1290,11 @@ function drawQty(){
   }, true);
 }
 
-function renderGoodsTable(){
+function renderGoodsTable(src){
   var q = S.gq.trim();
-  var list = DATA.tops.filter(function(g){ return !q || g[0].indexOf(q) >= 0; });
+  var base = src || (window.LAST_GOODS || DATA.tops);
+  var list = base.filter(function(g){ return !q || g[0].indexOf(q) >= 0; });
+  window.LAST_GOODS = base;
   var s = S.gsort;
   list = list.slice().sort(function(a,b){
     if (s === 'qty-desc') return b[1]-a[1];
@@ -1161,7 +1304,7 @@ function renderGoodsTable(){
   document.getElementById('goodsCount').textContent = '共 ' + list.length + ' 个菜品 · 合计实收 ¥' + fmtMoney(list.reduce(function(a,g){ return a+g[2]; },0), 2);
   var tb = document.querySelector('#tblGoods tbody');
   tb.innerHTML = list.map(function(g){
-    var share = g[2]/DATA.meta.amount*100;
+    var share = g[2]/(window.LAST_GOODS_AMT || DATA.meta.amount)*100;
     return '<tr><td>' + esc(g[0]) + '</td>' +
       '<td class="n">' + fmtInt(g[1]) + '</td>' +
       '<td class="n">' + fmtMoney(g[3], 2) + '</td>' +
@@ -1329,12 +1472,14 @@ function renderAbout(){
 document.getElementById('btnExportTop').addEventListener('click', function(){
   if (S.route === 'bills') { document.getElementById('btnExportBills').click(); return; }
   if (S.route === 'goods') {
+    var gsrc = window.LAST_GOODS || DATA.tops;
+    var gtot = window.LAST_GOODS_AMT || DATA.meta.amount;
     var rows = [['菜品','销量','单价(元)','实收(元)','营收占比','出现订单数']];
-    DATA.tops.slice().sort(function(a,b){ return b[2]-a[2]; }).forEach(function(g){
-      rows.push([g[0], g[1], g[3].toFixed(2), g[2].toFixed(2), (g[2]/DATA.meta.amount*100).toFixed(2)+'%', g[4]||0]);
+    gsrc.slice().sort(function(a,b){ return b[2]-a[2]; }).forEach(function(g){
+      rows.push([g[0], g[1], g[3].toFixed(2), g[2].toFixed(2), (g[2]/gtot*100).toFixed(2)+'%', g[4]||0]);
     });
-    downloadCSV('菜品营收明细.csv', rows);
-    toast('已导出菜品明细 ' + DATA.tops.length + ' 行');
+    downloadCSV('菜品营收明细_' + rangeLabel().replace(/ /g,'') + '.csv', rows);
+    toast('已导出菜品明细 ' + gsrc.length + ' 行（' + rangeLabel() + '）');
     return;
   }
   var list = (S.route === 'orders') ? filteredOrders() : ordersInRange();
@@ -1400,7 +1545,7 @@ function applyStamp(){
   if (!e2) return;
   if (LAST_ST) {
     var n = LAST_ST.new_orders || 0;
-    e2.textContent = LAST_ST.last_sync.slice(5, 16) + (n > 0 ? (' +' + n + ' 笔') : ' · 无新单');
+    e2.textContent = LAST_ST.last_sync.slice(5, 16) + (n > 0 ? (' +' + n) : '');
     e2.title = '第 ' + (LAST_ST.rounds || 1) + ' 轮 · 云端共 ' + (LAST_ST.total_orders || 0) + ' 笔 · 每 ' + (LAST_ST.interval || '') + ' 分钟一轮';
   } else {
     e2.textContent = '—';
@@ -1416,10 +1561,13 @@ async function boot(){
   try { await pullStatus(); } catch (e) {}
   applyStamp();
   setInterval(function(){ pullStatus().then(applyStamp); }, 60000);
-  var fm = document.getElementById('fMonth');
-  fm.innerHTML = '<option value="all">全部月份</option>' + DATA.months.map(function(m){
+  var monthOpts = '<option value="all">全部月份</option>' + DATA.months.map(function(m){
     return '<option value="' + m[0] + '">' + m[0] + '（' + fmtInt(m[1]) + ' 笔）</option>';
   }).join('');
+  var fm = document.getElementById('fMonth');
+  fm.innerHTML = monthOpts;
+  var gm2 = document.getElementById('gMonth');
+  if (gm2) gm2.innerHTML = monthOpts;
   document.getElementById('fStatus').innerHTML = '<option value="all">全部状态</option><option value="03">已完成（03）</option>';
   renderAbout();
   go((location.hash || '#/overview').replace('#/',''));
