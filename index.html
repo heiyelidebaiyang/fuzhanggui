@@ -320,6 +320,7 @@ td.n,th.n{text-align:right;font-family:var(--num);font-variant-numeric:tabular-n
       <div class="who">
         <div class="row"><span>收银员</span><span class="num" style="color:#EFF3F7">mxa733175</span></div>
         <div class="row"><span>数据截止</span><span class="num" id="updTime">—</span></div>
+          <div class="row"><span>最近同步</span><span class="num" id="syncTime" style="color:#3AA76D">—</span></div>
         <div class="row"><span>数据来源</span><span class="num" id="srcTag" style="color:#9FC3E8">—</span></div>
         <div class="row"><button class="linklike" id="logout">退出登录</button></div>
       </div>
@@ -1236,7 +1237,7 @@ function readExtrasFromStorage(){
 }
 
 function refreshAll(){
-  document.getElementById('updTime').textContent = DATA.meta.update.slice(5, 16);
+  applyStamp();
   renderAbout();
   go(S.route);
 }
@@ -1374,13 +1375,47 @@ async function pullRemoteOrders(){
 }
 
 /* ========== 启动 ========== */
+var LAST_ST = null;
+
+async function pullStatus(){
+  try {
+    var r = await fetch('./data/status.json?_=' + Date.now(), {cache: 'no-store'});
+    if (r.ok) {
+      var j = await r.json();
+      if (j && j.last_sync) { LAST_ST = j; return j; }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function applyStamp(){
+  var cut = '';
+  for (var i = 0; i < DATA.orders.length; i++) {
+    var t = DATA.orders[i][1];
+    if (t && t > cut) cut = t;
+  }
+  var e1 = document.getElementById('updTime');
+  if (e1) e1.textContent = cut ? cut.slice(5, 16) : DATA.meta.update.slice(5, 16);
+  var e2 = document.getElementById('syncTime');
+  if (!e2) return;
+  if (LAST_ST) {
+    var n = LAST_ST.new_orders || 0;
+    e2.textContent = LAST_ST.last_sync.slice(5, 16) + (n > 0 ? (' +' + n + ' 笔') : ' · 无新单');
+    e2.title = '第 ' + (LAST_ST.rounds || 1) + ' 轮 · 云端共 ' + (LAST_ST.total_orders || 0) + ' 笔 · 每 ' + (LAST_ST.interval || '') + ' 分钟一轮';
+  } else {
+    e2.textContent = '—';
+  }
+}
+
 async function boot(){
   var extN = 0;
   try { extN = mergeExtraOrders(readExtrasFromStorage()); } catch (e) {}
   try { extN += mergeExtraOrders(await pullRemoteOrders()); } catch (e) {}
   var srcEl = document.getElementById('srcTag');
   if (srcEl) srcEl.textContent = SRC_TAG;
-  document.getElementById('updTime').textContent = DATA.meta.update.slice(5,16);
+  try { await pullStatus(); } catch (e) {}
+  applyStamp();
+  setInterval(function(){ pullStatus().then(applyStamp); }, 60000);
   var fm = document.getElementById('fMonth');
   fm.innerHTML = '<option value="all">全部月份</option>' + DATA.months.map(function(m){
     return '<option value="' + m[0] + '">' + m[0] + '（' + fmtInt(m[1]) + ' 笔）</option>';
@@ -1395,7 +1430,8 @@ document.getElementById('btnPullRemote').addEventListener('click', async functio
   try { n = mergeExtraOrders(await pullRemoteOrders()); } catch (e) {}
   var srcEl = document.getElementById('srcTag');
   if (srcEl) srcEl.textContent = SRC_TAG;
-  document.getElementById('updTime').textContent = DATA.meta.update.slice(5,16);
+  try { await pullStatus(); } catch (e) {}
+  applyStamp();
   refreshAll();
   toast(n ? ('已拉取 ' + n + ' 笔新单（' + SRC_TAG + '）') : ('没有新单（' + SRC_TAG + '）'));
 });
